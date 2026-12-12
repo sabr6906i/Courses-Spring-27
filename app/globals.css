@@ -1139,6 +1139,43 @@ textarea {
   padding: 8px 4px;
   font-size: var(--fs-s);
 }
+.rfilter__pop {
+  width: min(320px, calc(100vw - 32px));
+  padding: 10px;
+}
+.rfilter__fields {
+  display: grid;
+  gap: 8px;
+}
+.rfilter__field {
+  display: grid;
+  gap: 3px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.rfilter__field select {
+  height: 32px;
+  font-size: var(--fs-s);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: var(--r);
+  background: var(--paper);
+  padding: 0 8px;
+}
+.rfilter__sub {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--rule);
+}
+.listcodes {
+  height: 36px;
+  font-size: var(--fs-s);
+}
 
 /* ---------- eligibility */
 .elig {

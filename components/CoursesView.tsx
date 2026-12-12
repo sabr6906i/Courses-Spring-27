@@ -1,11 +1,12 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { LIST_AREAS, LIST_ROLES, courseListTags, matchesCourseList, normCourseCode } from "@/lib/courseList";
 import type { Data } from "@/lib/data";
 import { allInstructors, allSlots, courseLevel } from "@/lib/data";
 import { NO_FILTERS, anyFilter, parseFilters, serializeFilters, type Filters, type Sort } from "@/lib/filters";
 import { failRate, fmtMean, letterTotal, meanGrade, mergeCounts } from "@/lib/grades";
 import type { usePlan } from "@/lib/plan";
-import { courseVerdict, type useProfile, type Verdict } from "@/lib/profile";
+import { codesIn, courseVerdict, type useProfile, type Verdict } from "@/lib/profile";
 import { useHashQuery } from "@/lib/route";
 import { sectionsClash, slotFamily, slotLabel } from "@/lib/slots";
 import type { Course } from "@/lib/types";
@@ -13,12 +14,19 @@ import { CourseDetail } from "./CourseDetail";
 import { EligBadge } from "./Elig";
 import { GradeStrip } from "./GradeStrip";
 import { MultiPick } from "./MultiPick";
+import { RestrictionFilter, matchesRestrictions } from "./RestrictionFilter";
 
 type Plan = ReturnType<typeof usePlan>;
 type ProfileApi = ReturnType<typeof useProfile>;
 
 const FAMILIES = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "X"];
 const LABS = ["L1", "L2", "L3", "L4", "L5", "L6", "LX"];
+const CAT_TAGS = [
+  { id: "advanced", label: "Advanced", match: (c: Course) => c.category === "Advanced Course." },
+  { id: "stem", label: "STEM", match: (c: Course) => c.category === "Interdisciplinary STEM Course." },
+  { id: "hasmed", label: "HASMED", match: (c: Course) => c.category === "Interdisciplinary HASMED Course" },
+  { id: "hss", label: "HSS", match: (c: Course) => c.dept === "Humanities and Social Sciences" || c.code.startsWith("HS ") },
+] as const;
 
 /** "L1" matches that lab slot exactly; "L" (older links) any lab; "2" any of 2A/2B/2C. */
 const famMatch = (fam: string, slot: string) => (fam.length > 1 && fam[0] === "L" ? slot === fam : slotFamily(slot) === fam);
@@ -66,11 +74,24 @@ export function CoursesView({ data, plan, profile, code, query, onDetails }: { d
   const options = useMemo(() => {
     const levels = [...new Set(data.courses.map((c) => courseLevel(c.code)).filter((x): x is number => x != null))].sort((a, b) => a - b);
     const types = [...new Set(data.courses.map((c) => c.type).filter((x): x is string => !!x))].sort();
-    const cats = [...new Set(data.courses.map((c) => c.category).filter((x): x is string => !!x))].sort();
+    const batches = [...new Set(data.courses.flatMap((c) => (c.restrictions ?? []).map((r) => r.batch)).filter((b) => b && b !== "ALL"))].sort();
     const deptCount = new Map<string, number>();
     for (const c of data.courses) deptCount.set(c.dept, (deptCount.get(c.dept) ?? 0) + 1);
-    return { levels, types, cats, deptCount };
+    const empty = new Set<string>();
+    const listCounts = new Map<string, number>();
+    listCounts.set("all", data.courses.filter((c) => matchesCourseList(c.code, "all", empty)).length);
+    for (const r of LIST_ROLES) listCounts.set(`role:${r}`, data.courses.filter((c) => matchesCourseList(c.code, `role:${r}`, empty)).length);
+    for (const a of LIST_AREAS) listCounts.set(`area:${a}`, data.courses.filter((c) => matchesCourseList(c.code, `area:${a}`, empty)).length);
+    return { levels, types, batches, deptCount, listCounts };
   }, [data]);
+
+  const customCodes = useMemo(() => {
+    const setCodes = new Set<string>();
+    if (f.list === "custom" && f.codes.trim()) {
+      for (const c of codesIn(f.codes)) setCodes.add(normCourseCode(c));
+    }
+    return setCodes;
+  }, [f.list, f.codes]);
 
   const list = useMemo(() => {
     const needle = f.q.trim().toLowerCase();
@@ -79,7 +100,9 @@ export function CoursesView({ data, plan, profile, code, query, onDetails }: { d
       if (f.depts.length && !f.depts.includes(c.dept)) return false;
       if (f.level && String(courseLevel(c.code)) !== f.level) return false;
       if (f.type && c.type !== f.type) return false;
-      if (f.cat && c.category !== f.cat) return false;
+      if (f.cats.length && !f.cats.some((id) => CAT_TAGS.find((t) => t.id === id)?.match(c))) return false;
+      if (f.list && !matchesCourseList(c.code, f.list, customCodes)) return false;
+      if (!matchesRestrictions(c, f, profile.profile)) return false;
       const slots = allSlots(c);
       if (f.slot && !slots.includes(f.slot)) return false;
       if (f.fams.length && !slots.some((s) => f.fams.some((x) => famMatch(x, s)))) return false;
@@ -102,10 +125,11 @@ export function CoursesView({ data, plan, profile, code, query, onDetails }: { d
       return a.code.localeCompare(b.code, "en", { numeric: true });
     });
     return out;
-  }, [data, f, summary, planned, plan, verdicts]);
+  }, [data, f, customCodes, profile.profile, summary, planned, plan, verdicts]);
 
   const selected = code ? data.byCode.get(code) : undefined;
   const toggleFam = (x: string) => set({ fams: f.fams.includes(x) ? f.fams.filter((y) => y !== x) : [...f.fams, x] });
+  const toggleCat = (x: string) => set({ cats: f.cats.includes(x) ? f.cats.filter((y) => y !== x) : [...f.cats, x] });
 
   return (
     <div className={`courses ${selected ? "courses--open" : ""}`}>
@@ -136,14 +160,34 @@ export function CoursesView({ data, plan, profile, code, query, onDetails }: { d
                 <option key={t}>{t}</option>
               ))}
             </select>
-            <select value={f.cat} onChange={(e) => set({ cat: e.target.value })} aria-label="Category">
-              <option value="">Any category</option>
-              {options.cats.map((t) => (
-                <option key={t} value={t}>
-                  {t.replace(/\.$/, "")}
-                </option>
-              ))}
+            <select value={f.list} onChange={(e) => set({ list: e.target.value })} aria-label="Course list">
+              <option value="">All courses</option>
+              <option value="all">My course list ({options.listCounts.get("all") ?? 0})</option>
+              <optgroup label="By list role">
+                {LIST_ROLES.map((r) => (
+                  <option key={r} value={`role:${r}`}>
+                    {r} ({options.listCounts.get(`role:${r}`) ?? 0})
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="By list area">
+                {LIST_AREAS.map((a) => (
+                  <option key={a} value={`area:${a}`}>
+                    {a} ({options.listCounts.get(`area:${a}`) ?? 0})
+                  </option>
+                ))}
+              </optgroup>
+              <option value="custom">Custom course codes…</option>
             </select>
+            <RestrictionFilter
+              value={f}
+              onChange={set}
+              batches={options.batches}
+              depts={data.profileDepts}
+              programs={data.programs}
+              profile={profile.profile}
+              hasProfile={profile.has}
+            />
             <select value={f.sort} onChange={(e) => set({ sort: e.target.value as Sort })} aria-label="Sort">
               <option value="code">Sort by code</option>
               <option value="name">Sort by name</option>
@@ -169,6 +213,24 @@ export function CoursesView({ data, plan, profile, code, query, onDetails }: { d
               <input type="checkbox" checked={f.graded} onChange={(e) => set({ graded: e.target.checked })} />
               Has grading history
             </label>
+          </div>
+          {f.list === "custom" && (
+            <input
+              className="search listcodes"
+              type="text"
+              placeholder="Paste course codes (e.g. DS 602, CS 791, EE 782)"
+              value={f.codes}
+              onChange={(e) => set({ codes: e.target.value })}
+              aria-label="Custom course codes"
+            />
+          )}
+          <div className="slots" role="group" aria-label="Category and tag">
+            <span className="slots__label">Category</span>
+            {CAT_TAGS.map((t) => (
+              <button key={t.id} type="button" className="chip" aria-pressed={f.cats.includes(t.id)} onClick={() => toggleCat(t.id)}>
+                {t.label}
+              </button>
+            ))}
           </div>
           <div className="slots" role="group" aria-label="Slot">
             <span className="slots__label">Slot</span>
@@ -215,6 +277,7 @@ export function CoursesView({ data, plan, profile, code, query, onDetails }: { d
             const profs = allInstructors(c);
             const v = verdicts.get(c.code);
             const pre = data.preregByCode.get(c.code);
+            const listTags = f.list && f.list !== "custom" ? courseListTags(c.code, f.list) : [];
             return (
               <li key={c.code} className={`row ${code === c.code ? "row--on" : ""}`}>
                 <a className="row__main" href={link(c.code)}>
@@ -225,6 +288,11 @@ export function CoursesView({ data, plan, profile, code, query, onDetails }: { d
                   <span className="row__name">
                     <span>
                       {c.name}
+                      {listTags.map((t) => (
+                        <span key={t} className="tag">
+                          {t}
+                        </span>
+                      ))}
                       {pre?.map((e) => (
                         <span key={e.group.id} className="tag">
                           {e.group.id === "high-demand" ? "High-demand" : e.group.name}

@@ -1,12 +1,23 @@
 /** Course-list filters and how they are written into the link. */
 export type Sort = "code" | "name" | "mean" | "size" | "fail";
+export type RestrictionMode = "" | "none" | "has" | "allow" | "allow_override" | "override" | "deny";
+export type PrereqFilter = "" | "none" | "has";
+export type ConsentFilter = "" | "none" | "req";
 
 export type Filters = {
   q: string;
   depts: string[];
   level: string;
   type: string;
-  cat: string;
+  cats: string[];
+  list: string;
+  codes: string;
+  rmode: RestrictionMode;
+  rBatch: string;
+  rDept: string;
+  rProg: string;
+  prereq: PrereqFilter;
+  consent: ConsentFilter;
   fams: string[];
   slot: string;
   fits: boolean;
@@ -16,18 +27,60 @@ export type Filters = {
   sort: Sort;
 };
 
-export const NO_FILTERS: Filters = { q: "", depts: [], level: "", type: "", cat: "", fams: [], slot: "", fits: false, graded: false, can: false, prereg: false, sort: "code" };
+export const NO_FILTERS: Filters = {
+  q: "",
+  depts: [],
+  level: "",
+  type: "",
+  cats: [],
+  list: "",
+  codes: "",
+  rmode: "",
+  rBatch: "",
+  rDept: "",
+  rProg: "",
+  prereq: "",
+  consent: "",
+  fams: [],
+  slot: "",
+  fits: false,
+  graded: false,
+  can: false,
+  prereg: false,
+  sort: "code",
+};
 
 const SORTS: Sort[] = ["code", "name", "mean", "size", "fail"];
+const RMODES: RestrictionMode[] = ["", "none", "has", "allow", "allow_override", "override", "deny"];
+const PREREQS: PrereqFilter[] = ["", "none", "has"];
+const CONSENTS: ConsentFilter[] = ["", "none", "req"];
+
+const LEGACY_CAT: Record<string, string> = {
+  "Advanced Course.": "advanced",
+  "Interdisciplinary STEM Course.": "stem",
+  "Interdisciplinary HASMED Course": "hasmed",
+};
 
 export function parseFilters(p: URLSearchParams): Filters {
   const sort = p.get("sort") as Sort;
+  const rmode = (p.get("rmode") ?? "") as RestrictionMode;
+  const prereq = (p.get("prereq") ?? "") as PrereqFilter;
+  const consent = (p.get("consent") ?? "") as ConsentFilter;
+  const cats = [...new Set(p.getAll("cat").map((c) => LEGACY_CAT[c] ?? c).filter(Boolean))];
   return {
     q: p.get("q") ?? "",
     depts: p.getAll("dept"),
     level: p.get("level") ?? "",
     type: p.get("type") ?? "",
-    cat: p.get("cat") ?? "",
+    cats,
+    list: p.get("list") ?? "",
+    codes: p.get("codes") ?? "",
+    rmode: RMODES.includes(rmode) ? rmode : "",
+    rBatch: p.get("rb") ?? "",
+    rDept: p.get("rd") ?? "",
+    rProg: p.get("rp") ?? "",
+    prereq: PREREQS.includes(prereq) ? prereq : "",
+    consent: CONSENTS.includes(consent) ? consent : "",
     fams: p.getAll("fam"),
     slot: p.get("slot") ?? "",
     fits: p.get("fits") === "1",
@@ -44,7 +97,15 @@ export function serializeFilters(f: Filters): URLSearchParams {
   f.depts.forEach((d) => p.append("dept", d));
   if (f.level) p.set("level", f.level);
   if (f.type) p.set("type", f.type);
-  if (f.cat) p.set("cat", f.cat);
+  f.cats.forEach((c) => p.append("cat", c));
+  if (f.list) p.set("list", f.list);
+  if (f.list === "custom" && f.codes.trim()) p.set("codes", f.codes.trim());
+  if (f.rmode) p.set("rmode", f.rmode);
+  if (f.rBatch) p.set("rb", f.rBatch);
+  if (f.rDept) p.set("rd", f.rDept);
+  if (f.rProg) p.set("rp", f.rProg);
+  if (f.prereq) p.set("prereq", f.prereq);
+  if (f.consent) p.set("consent", f.consent);
   f.fams.forEach((x) => p.append("fam", x));
   if (f.slot) p.set("slot", f.slot);
   if (f.fits) p.set("fits", "1");

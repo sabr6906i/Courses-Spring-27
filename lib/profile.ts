@@ -139,15 +139,17 @@ export function roundCheck(rules: RoundRule[], p: Profile): Check {
   return { label, status: "no", detail: "No Allow row matches your batch, department, programme, standing or CPI" };
 }
 
+export type RestrictionOutcome = "none" | "allow" | "override" | "deny" | "unknown";
+
 /**
- * Registration restrictions of a running course. ASC lists rows such as "CSE B.Tech: allow" plus a catch-all
- * "ALL ALL ALL: deny", or "ALL: allow" plus "B.Tech: deny", so the most specific matching row decides
- * (a tie goes to deny). When some of your details are missing, every possibility is tried: if they all
- * give the same answer that is the answer, otherwise it can't be told yet.
+ * Evaluates registration restriction rows against a profile (or partial profile).
+ * Returns "none" if there are no restriction rows, or "unknown" with missing fields if ambiguous.
  */
-export function restrictionCheck(rs: Restriction[], p: Profile): Check | null {
-  if (!rs.length) return null;
-  const label = "Regular registration";
+export function evaluateRestrictions(
+  rs: Restriction[],
+  p: Pick<Profile, "batch" | "dept" | "program">,
+): { outcome: RestrictionOutcome; missingFields: string[] } {
+  if (!rs.length) return { outcome: "none", missingFields: [] };
   const F = ["batch", "dept", "program"] as const;
   const have = { batch: p.batch, dept: p.dept, program: p.program };
   const OTHER = "\u0000";
@@ -170,11 +172,28 @@ export function restrictionCheck(rs: Restriction[], p: Profile): Check | null {
       }
   if (out.size > 1) {
     const names = { batch: "batch", dept: "department", program: "programme" };
-    return { label, status: "unknown", detail: missing(F.filter((f) => !have[f] && cands[F.indexOf(f)].length > 1).map((f) => names[f])) };
+    return {
+      outcome: "unknown",
+      missingFields: F.filter((f) => !have[f] && cands[F.indexOf(f)].length > 1).map((f) => names[f]),
+    };
   }
-  const o = [...out][0];
-  if (o === "allow") return { label, status: "yes", detail: "Open to your programme, department and batch" };
-  if (o === "override") return { label, status: "unknown", detail: "Restricted for you, but the instructor can let you in" };
+  const o = [...out][0] as "allow" | "override" | "deny";
+  return { outcome: o, missingFields: [] };
+}
+
+/**
+ * Registration restrictions of a running course. ASC lists rows such as "CSE B.Tech: allow" plus a catch-all
+ * "ALL ALL ALL: deny", or "ALL: allow" plus "B.Tech: deny", so the most specific matching row decides
+ * (a tie goes to deny). When some of your details are missing, every possibility is tried: if they all
+ * give the same answer that is the answer, otherwise it can't be told yet.
+ */
+export function restrictionCheck(rs: Restriction[], p: Profile): Check | null {
+  const { outcome, missingFields } = evaluateRestrictions(rs, p);
+  if (outcome === "none") return null;
+  const label = "Regular registration";
+  if (outcome === "unknown") return { label, status: "unknown", detail: missing(missingFields) };
+  if (outcome === "allow") return { label, status: "yes", detail: "Open to your programme, department and batch" };
+  if (outcome === "override") return { label, status: "unknown", detail: "Restricted for you, but the instructor can let you in" };
   return { label, status: "no", detail: "Not open to your programme, department or batch" };
 }
 
