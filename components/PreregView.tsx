@@ -57,7 +57,7 @@ function left(ms: number) {
 const firstReason = (v: Verdict) => (v.checks.find((c) => c.status !== "yes") ?? v.checks[0])?.detail ?? "";
 
 export function PreregView({ data, plan, profile, shortlist, query, onDetails }: { data: Data; plan: Plan; profile: ProfileApi; shortlist: ShortlistApi; query: string; onDetails: () => void }) {
-  const [f, setF] = useHashQuery<PFilters>(query, parsePFilters, serializePFilters, "#/prereg");
+  const [f, setF] = useHashQuery<PFilters>(query, parsePFilters, serializePFilters, "#/prereg", "course-finder.prereg-filters.v1");
   const set = useCallback((patch: Partial<PFilters>) => setF((x) => ({ ...x, ...patch })), [setF]);
   const [open, setOpen] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -92,7 +92,9 @@ export function PreregView({ data, plan, profile, shortlist, query, onDetails }:
     const n = f.q.trim().toLowerCase();
     const nc = n.replace(/\s+/g, "");
     const out = entries.filter((e) => {
-      if (f.group && e.group.id !== f.group) return false;
+      if (f.group === "non-minor") {
+        if (e.group.id === "minor") return false;
+      } else if (f.group && e.group.id !== f.group) return false;
       if (f.depts.length && !f.depts.includes(deptOf(e.course.code))) return false;
       if (f.listed && !shortlist.has(e.group.id, e.course.code)) return false;
       const i = info.get(keyOf(e))!;
@@ -154,6 +156,8 @@ export function PreregView({ data, plan, profile, shortlist, query, onDetails }:
   if (!pr) return <p className="empty">No pre-registration round is loaded. Run the pre-registration scraper, then npm run build:data.</p>;
 
   const counts = new Map(pr.groups.map((g) => [g.id, g.courses.length]));
+  const minorCount = counts.get("minor") ?? 0;
+  const nonMinorCount = entries.length - minorCount;
 
   return (
     <div className="prereg">
@@ -185,6 +189,11 @@ export function PreregView({ data, plan, profile, shortlist, query, onDetails }:
                 {g.id === "high-demand" ? "High-demand" : g.name} <small>{counts.get(g.id)}</small>
               </button>
             ))}
+            {minorCount > 0 && nonMinorCount > 0 && (
+              <button type="button" aria-pressed={f.group === "non-minor"} onClick={() => set({ group: "non-minor" })}>
+                Non-minor <small>{nonMinorCount}</small>
+              </button>
+            )}
           </div>
           <input className="search" type="search" placeholder="Search code, course or professor" value={f.q} onChange={(e) => set({ q: e.target.value })} aria-label="Search pre-registration courses" />
           <div className="filters__row">
@@ -252,7 +261,7 @@ export function PreregView({ data, plan, profile, shortlist, query, onDetails }:
                     <a href={href({ tab: "courses", code: e.course.code })} className="prow__title">
                       <b>{e.course.code}</b> {e.course.name}
                     </a>
-                    {!f.group && <span className="tag">{e.group.id === "high-demand" ? "High-demand" : e.group.name}</span>}
+                    {(!f.group || f.group === "non-minor") && <span className="tag">{e.group.id === "high-demand" ? "High-demand" : e.group.name}</span>}
                   </div>
                   <div className="prow__facts">
                     <span>{e.course.seats ? `${e.course.seats} seats` : "Seats not listed"}</span>

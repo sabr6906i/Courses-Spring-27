@@ -3,12 +3,14 @@ export type Sort = "code" | "name" | "mean" | "size" | "fail";
 export type RestrictionMode = "" | "none" | "has" | "allow" | "allow_override" | "override" | "deny";
 export type PrereqFilter = "" | "none" | "has";
 export type ConsentFilter = "" | "none" | "req";
+export type MinorFilter = "" | "minor" | "non-minor";
 
 export type Filters = {
   q: string;
   depts: string[];
   level: string;
   type: string;
+  minor: MinorFilter;
   cats: string[];
   list: string;
   codes: string;
@@ -32,6 +34,7 @@ export const NO_FILTERS: Filters = {
   depts: [],
   level: "",
   type: "",
+  minor: "",
   cats: [],
   list: "",
   codes: "",
@@ -54,6 +57,7 @@ const SORTS: Sort[] = ["code", "name", "mean", "size", "fail"];
 const RMODES: RestrictionMode[] = ["", "none", "has", "allow", "allow_override", "override", "deny"];
 const PREREQS: PrereqFilter[] = ["", "none", "has"];
 const CONSENTS: ConsentFilter[] = ["", "none", "req"];
+const MINORS: MinorFilter[] = ["", "minor", "non-minor"];
 
 const LEGACY_CAT: Record<string, string> = {
   "Advanced Course.": "advanced",
@@ -66,12 +70,14 @@ export function parseFilters(p: URLSearchParams): Filters {
   const rmode = (p.get("rmode") ?? "") as RestrictionMode;
   const prereq = (p.get("prereq") ?? "") as PrereqFilter;
   const consent = (p.get("consent") ?? "") as ConsentFilter;
+  const minor = (p.get("minor") ?? "") as MinorFilter;
   const cats = [...new Set(p.getAll("cat").map((c) => LEGACY_CAT[c] ?? c).filter(Boolean))];
   return {
     q: p.get("q") ?? "",
     depts: p.getAll("dept"),
     level: p.get("level") ?? "",
     type: p.get("type") ?? "",
+    minor: MINORS.includes(minor) ? minor : "",
     cats,
     list: p.get("list") ?? "",
     codes: p.get("codes") ?? "",
@@ -97,6 +103,7 @@ export function serializeFilters(f: Filters): URLSearchParams {
   f.depts.forEach((d) => p.append("dept", d));
   if (f.level) p.set("level", f.level);
   if (f.type) p.set("type", f.type);
+  if (f.minor) p.set("minor", f.minor);
   f.cats.forEach((c) => p.append("cat", c));
   if (f.list) p.set("list", f.list);
   if (f.list === "custom" && f.codes.trim()) p.set("codes", f.codes.trim());

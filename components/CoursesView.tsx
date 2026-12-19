@@ -1,11 +1,12 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LIST_AREAS, LIST_ROLES, courseListTags, matchesCourseList, normCourseCode } from "@/lib/courseList";
 import type { Data } from "@/lib/data";
 import { allInstructors, allSlots, courseLevel } from "@/lib/data";
-import { NO_FILTERS, anyFilter, parseFilters, serializeFilters, type Filters, type Sort } from "@/lib/filters";
+import { NO_FILTERS, anyFilter, parseFilters, serializeFilters, type Filters, type MinorFilter, type Sort } from "@/lib/filters";
 import { failRate, fmtMean, letterTotal, meanGrade, mergeCounts } from "@/lib/grades";
 import type { usePlan } from "@/lib/plan";
+import { PREF_GROUPS, type PrefGroup, type usePreferences } from "@/lib/preferences";
 import { codesIn, courseVerdict, type useProfile, type Verdict } from "@/lib/profile";
 import { useHashQuery } from "@/lib/route";
 import { sectionsClash, slotFamily, slotLabel } from "@/lib/slots";
@@ -17,6 +18,7 @@ import { MultiPick } from "./MultiPick";
 import { RestrictionFilter, matchesRestrictions } from "./RestrictionFilter";
 
 type Plan = ReturnType<typeof usePlan>;
+type Prefs = ReturnType<typeof usePreferences>;
 type ProfileApi = ReturnType<typeof useProfile>;
 
 const FAMILIES = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "X"];
@@ -31,11 +33,25 @@ const CAT_TAGS = [
 /** "L1" matches that lab slot exactly; "L" (older links) any lab; "2" any of 2A/2B/2C. */
 const famMatch = (fam: string, slot: string) => (fam.length > 1 && fam[0] === "L" ? slot === fam : slotFamily(slot) === fam);
 
-export function CoursesView({ data, plan, profile, code, query, onDetails }: { data: Data; plan: Plan; profile: ProfileApi; code?: string; query: string; onDetails: () => void }) {
-  const [f, setF, qs] = useHashQuery<Filters>(query, parseFilters, serializeFilters, "#/courses");
+export function CoursesView({ data, plan, prefs, profile, code, query, onDetails }: { data: Data; plan: Plan; prefs: Prefs; profile: ProfileApi; code?: string; query: string; onDetails: () => void }) {
+  const [f, setF, qs] = useHashQuery<Filters>(query, parseFilters, serializeFilters, "#/courses", "course-finder.filters.v1");
   const set = useCallback((patch: Partial<Filters>) => setF((x) => ({ ...x, ...patch })), [setF]);
+  const [showPrefs, setShowPrefs] = useState(true);
+  const [copiedPref, setCopiedPref] = useState<PrefGroup | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const link = useCallback((c?: string) => `#/courses${c ? "/" + encodeURIComponent(c) : ""}${qs ? "?" + qs : ""}`, [qs]);
+
+  const copyPref = async (g: PrefGroup, label: string) => {
+    const items = prefs.prefs[g];
+    const text = `${label}\n${items.map((c, i) => `${i + 1}. ${c}  ${data.byCode.get(c)?.name ?? ""}`).join("\n")}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedPref(g);
+      setTimeout(() => setCopiedPref((cur) => (cur === g ? null : cur)), 1800);
+    } catch {
+      window.prompt("Copy this:", text);
+    }
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -82,7 +98,8 @@ export function CoursesView({ data, plan, profile, code, query, onDetails }: { d
     listCounts.set("all", data.courses.filter((c) => matchesCourseList(c.code, "all", empty)).length);
     for (const r of LIST_ROLES) listCounts.set(`role:${r}`, data.courses.filter((c) => matchesCourseList(c.code, `role:${r}`, empty)).length);
     for (const a of LIST_AREAS) listCounts.set(`area:${a}`, data.courses.filter((c) => matchesCourseList(c.code, `area:${a}`, empty)).length);
-    return { levels, types, batches, deptCount, listCounts };
+    const minorCodes = new Set(data.courses.filter((c) => (data.preregByCode.get(c.code) ?? []).some((e) => e.group.id === "minor")).map((c) => c.code));
+    return { levels, types, batches, deptCount, listCounts, minorCodes };
   }, [data]);
 
   const customCodes = useMemo(() => {
@@ -100,6 +117,8 @@ export function CoursesView({ data, plan, profile, code, query, onDetails }: { d
       if (f.depts.length && !f.depts.includes(c.dept)) return false;
       if (f.level && String(courseLevel(c.code)) !== f.level) return false;
       if (f.type && c.type !== f.type) return false;
+      if (f.minor === "minor" && !options.minorCodes.has(c.code)) return false;
+      if (f.minor === "non-minor" && options.minorCodes.has(c.code)) return false;
       if (f.cats.length && !f.cats.some((id) => CAT_TAGS.find((t) => t.id === id)?.match(c))) return false;
       if (f.list && !matchesCourseList(c.code, f.list, customCodes)) return false;
       if (!matchesRestrictions(c, f, profile.profile)) return false;
@@ -125,7 +144,7 @@ export function CoursesView({ data, plan, profile, code, query, onDetails }: { d
       return a.code.localeCompare(b.code, "en", { numeric: true });
     });
     return out;
-  }, [data, f, customCodes, profile.profile, summary, planned, plan, verdicts]);
+  }, [data, f, customCodes, options.minorCodes, profile.profile, summary, planned, plan, verdicts]);
 
   const selected = code ? data.byCode.get(code) : undefined;
   const toggleFam = (x: string) => set({ fams: f.fams.includes(x) ? f.fams.filter((y) => y !== x) : [...f.fams, x] });
@@ -160,6 +179,13 @@ export function CoursesView({ data, plan, profile, code, query, onDetails }: { d
                 <option key={t}>{t}</option>
               ))}
             </select>
+            {options.minorCodes.size > 0 && (
+              <select value={f.minor} onChange={(e) => set({ minor: e.target.value as MinorFilter })} aria-label="Minor status">
+                <option value="">Minor &amp; non-minor</option>
+                <option value="minor">Minor only ({options.minorCodes.size})</option>
+                <option value="non-minor">Non-minor only ({data.courses.length - options.minorCodes.size})</option>
+              </select>
+            )}
             <select value={f.list} onChange={(e) => set({ list: e.target.value })} aria-label="Course list">
               <option value="">All courses</option>
               <option value="all">My course list ({options.listCounts.get("all") ?? 0})</option>
@@ -253,6 +279,78 @@ export function CoursesView({ data, plan, profile, code, query, onDetails }: { d
           </div>
         </div>
 
+        <section className="prefs" aria-label="Elective preferences">
+          <div className="prefs__head">
+            <h3>
+              Elective preferences <small className="muted">{prefs.count || ""}</small>
+            </h3>
+            <button type="button" className="link" onClick={() => setShowPrefs((x) => !x)} aria-expanded={showPrefs}>
+              {showPrefs ? "Hide" : "Show"}
+            </button>
+          </div>
+          {showPrefs && (
+            <div className="prefs__grid">
+              {PREF_GROUPS.map((g) => {
+                const items = prefs.prefs[g.id];
+                return (
+                  <div key={g.id} className="prefs__box">
+                    <div className="prefs__top">
+                      <h4>
+                        {g.label} <small className="muted">({items.length})</small>
+                      </h4>
+                      {items.length > 0 && (
+                        <span className="prefs__acts">
+                          <button type="button" className="link" onClick={() => copyPref(g.id, g.label)}>
+                            {copiedPref === g.id ? "Copied" : "Copy"}
+                          </button>
+                          <button type="button" className="link" onClick={() => prefs.clear(g.id)}>
+                            Clear
+                          </button>
+                        </span>
+                      )}
+                    </div>
+                    {items.length === 0 ? (
+                      <p className="muted prefs__empty">Use the &ldquo;{g.short}&rdquo; button on any course below to add it here and set your preference order.</p>
+                    ) : (
+                      <ol className="short__list">
+                        {items.map((cCode, n) => {
+                          const course = data.byCode.get(cCode);
+                          return (
+                            <li key={cCode}>
+                              <span className="short__n">{n + 1}</span>
+                              <span className="short__body">
+                                <a href={link(cCode)}>
+                                  <b>{cCode}</b> {course?.name ?? ""}
+                                </a>
+                                {course && (
+                                  <small className="muted">
+                                    {[slotLabel(allSlots(course)), course.credits ? `${course.credits} cr` : ""].filter(Boolean).join(" · ")}
+                                  </small>
+                                )}
+                              </span>
+                              <span className="plan__ctl plan__ctl--row">
+                                <button type="button" onClick={() => prefs.move(g.id, cCode, -1)} disabled={n === 0} aria-label={`Move ${cCode} up in ${g.label}`}>
+                                  ↑
+                                </button>
+                                <button type="button" onClick={() => prefs.move(g.id, cCode, 1)} disabled={n === items.length - 1} aria-label={`Move ${cCode} down in ${g.label}`}>
+                                  ↓
+                                </button>
+                                <button type="button" onClick={() => prefs.toggle(g.id, cCode)} aria-label={`Remove ${cCode} from ${g.label}`}>
+                                  ✕
+                                </button>
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
         <p className="count">
           <span>
             {list.length} of {data.courses.length} courses
@@ -311,15 +409,35 @@ export function CoursesView({ data, plan, profile, code, query, onDetails }: { d
                     <span className="row__mean">{s.mean != null ? fmtMean(s.mean) : ""}</span>
                   </span>
                 </a>
-                <button
-                  type="button"
-                  className={`add ${inPlan ? "add--on" : ""}`}
-                  onClick={() => plan.toggle(c.code)}
-                  aria-label={inPlan ? `Remove ${c.code} from plan` : `Add ${c.code} to plan`}
-                  title={inPlan ? "In your plan" : "Add to plan"}
-                >
-                  {inPlan ? "✓" : "+"}
-                </button>
+                <div className="row__acts">
+                  <div className="row__prefs">
+                    {PREF_GROUPS.map((g) => {
+                      const r = prefs.rank(g.id, c.code);
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          className={`prefbtn ${r > 0 ? "prefbtn--on" : ""}`}
+                          onClick={() => prefs.toggle(g.id, c.code)}
+                          aria-pressed={r > 0}
+                          aria-label={r > 0 ? `Remove ${c.code} from ${g.label}` : `Add ${c.code} to ${g.label}`}
+                          title={g.label}
+                        >
+                          {r > 0 ? `${g.short} #${r}` : g.short}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    className={`add ${inPlan ? "add--on" : ""}`}
+                    onClick={() => plan.toggle(c.code)}
+                    aria-label={inPlan ? `Remove ${c.code} from plan` : `Add ${c.code} to plan`}
+                    title={inPlan ? "In your plan" : "Add to plan"}
+                  >
+                    {inPlan ? "✓" : "+"}
+                  </button>
+                </div>
               </li>
             );
           })}
@@ -328,7 +446,7 @@ export function CoursesView({ data, plan, profile, code, query, onDetails }: { d
 
       {selected && (
         <aside className="courses__side">
-          <CourseDetail key={selected.code} course={selected} data={data} plan={plan} profile={profile} onDetails={onDetails} link={link} onClose={() => (window.location.hash = link())} />
+          <CourseDetail key={selected.code} course={selected} data={data} plan={plan} prefs={prefs} profile={profile} onDetails={onDetails} link={link} onClose={() => (window.location.hash = link())} />
         </aside>
       )}
     </div>

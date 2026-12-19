@@ -49,21 +49,81 @@ export function useRoute() {
   return { route, hash };
 }
 
+function readSaved(key: string): string {
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writeSaved(key: string, value: string) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {
+    /* storage unavailable: filters live for this visit only */
+  }
+}
+
 /**
- * Component state mirrored into the hash query. Edits replace the current history entry
- * (no back-button spam); a query arriving from outside (a shared link, Back) is read in.
+ * Component state mirrored into the hash query (and optionally persisted in localStorage).
+ * Edits replace the current history entry (no back-button spam); a query arriving from
+ * outside (a shared link, Back) is read in. When navigated to without a query string,
+ * saved filters are restored from localStorage so filters survive refreshes and tab switches.
  */
-export function useHashQuery<T>(query: string, parse: (q: URLSearchParams) => T, serialize: (v: T) => URLSearchParams, base: string) {
+export function useHashQuery<T>(
+  query: string,
+  parse: (q: URLSearchParams) => T,
+  serialize: (v: T) => URLSearchParams,
+  base: string,
+  storageKey?: string,
+) {
   const [state, setState] = useState<T>(() => parse(new URLSearchParams(query)));
+  const [ready, setReady] = useState(false);
   const written = useRef(query);
+
+  useEffect(() => {
+    if (!query && storageKey) {
+      const saved = readSaved(storageKey);
+      if (saved) {
+        written.current = saved;
+        setState(parse(new URLSearchParams(saved)));
+      }
+    }
+    setReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!storageKey) return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== storageKey) return;
+      const saved = e.newValue ?? "";
+      written.current = saved;
+      setState(parse(new URLSearchParams(saved)));
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageKey]);
+
   useEffect(() => {
     if (query === written.current) return;
+    if (!query && storageKey) {
+      written.current = "";
+      return;
+    }
     written.current = query;
     setState(parse(new URLSearchParams(query)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
+
   const qs = useMemo(() => serialize(state).toString(), [state, serialize]);
+
   useEffect(() => {
+    if (!ready) return;
+    if (storageKey) writeSaved(storageKey, qs);
     if (qs === written.current) return;
     written.current = qs;
     const [cur] = window.location.hash.split("?");
@@ -71,6 +131,7 @@ export function useHashQuery<T>(query: string, parse: (q: URLSearchParams) => T,
     const next = `${window.location.pathname}${window.location.search}${path}${qs ? "?" + qs : ""}`;
     window.history.replaceState(window.history.state, "", next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [qs]);
+  }, [qs, ready, query]);
+
   return [state, setState, qs] as const;
 }

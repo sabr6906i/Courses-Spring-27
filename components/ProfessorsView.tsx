@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Data } from "@/lib/data";
 import { profKey } from "@/lib/data";
 import { fmtMean, letterTotal, meanGrade, mergeCounts } from "@/lib/grades";
@@ -7,8 +7,30 @@ import { href } from "@/lib/route";
 import type { Offering } from "@/lib/types";
 import { GradeStrip } from "./GradeStrip";
 
+const PROF_FILTER_KEY = "course-finder.prof-filter.v1";
+
 export function ProfessorsView({ data, prof }: { data: Data; prof?: string }) {
   const [q, setQ] = useState("");
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    try {
+      setQ(localStorage.getItem(PROF_FILTER_KEY) ?? "");
+    } catch {
+      /* storage unavailable */
+    }
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      if (q) localStorage.setItem(PROF_FILTER_KEY, q);
+      else localStorage.removeItem(PROF_FILTER_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+  }, [q, ready]);
   const list = useMemo(() => {
     const n = q.trim().toLowerCase();
     return n ? data.professors.filter((p) => p.name.toLowerCase().includes(n) || p.depts.some((d) => d.toLowerCase().includes(n))) : data.professors;

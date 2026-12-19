@@ -529,6 +529,93 @@ textarea {
   background: var(--accent);
   color: var(--on-accent);
 }
+.row__acts {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+}
+.row__prefs {
+  display: flex;
+  align-items: stretch;
+}
+.prefbtn {
+  border: 0;
+  border-left: 1px solid var(--rule);
+  background: transparent;
+  padding: 0 9px;
+  font-size: var(--fs-s);
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.prefbtn:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+}
+.prefbtn--on {
+  background: var(--ink);
+  color: var(--paper);
+}
+.prefbtn--on:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+.prefs {
+  margin-top: 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r);
+  padding: 12px 14px;
+}
+.prefs__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.prefs__head h3 {
+  font-size: 0.95rem;
+  margin: 0;
+}
+.prefs__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+.prefs__box {
+  border: 1px solid var(--rule);
+  border-radius: var(--r);
+  padding: 10px 12px;
+  min-width: 0;
+}
+.prefs__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.prefs__top h4 {
+  font-size: var(--fs-s);
+  margin: 0;
+}
+.prefs__acts {
+  display: inline-flex;
+  gap: 10px;
+  font-size: var(--fs-s);
+  flex-shrink: 0;
+}
+.prefs__empty {
+  margin: 0;
+  font-size: var(--fs-s);
+}
+.detail__prefs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
 
 /* ---------- detail (course + professor) */
 .detail__head {
@@ -556,6 +643,13 @@ textarea {
   margin: 0;
   font-size: var(--fs-s);
   color: var(--muted);
+}
+.detail__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 8px 0 0;
+  font-size: var(--fs-s);
 }
 .detail__block {
   padding: 16px 0;
@@ -599,6 +693,13 @@ textarea {
 .kv dd {
   margin: 0;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+.detail__prose {
+  margin: 0 0 12px;
+  font-size: var(--fs-m);
+  line-height: 1.5;
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 .stat {
@@ -1725,5 +1826,19 @@ textarea {
   }
   .top__tools {
     margin-bottom: 4px;
+  }
+  .prefs__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .row__prefs {
+    flex-direction: column;
+  }
+  .prefbtn {
+    flex: 1;
+    padding: 3px 8px;
+    font-size: 11px;
+  }
+  .prefbtn + .prefbtn {
+    border-top: 1px solid var(--rule);
   }
 }

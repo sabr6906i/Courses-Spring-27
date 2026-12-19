@@ -7,6 +7,7 @@ import { ProfessorsView } from "@/components/ProfessorsView";
 import { ProfileDrawer } from "@/components/ProfileDrawer";
 import { useData } from "@/lib/data";
 import { usePlan } from "@/lib/plan";
+import { usePreferences } from "@/lib/preferences";
 import { useProfile } from "@/lib/profile";
 import { href, useRoute } from "@/lib/route";
 import { useShortlist } from "@/lib/shortlist";
@@ -34,6 +35,7 @@ export default function Page() {
   const { data, error } = useData();
   const { route, hash } = useRoute();
   const plan = usePlan();
+  const prefs = usePreferences();
   const profile = useProfile();
   const shortlist = useShortlist();
   const [details, setDetails] = useState(false);
@@ -84,7 +86,7 @@ export default function Page() {
       <main className="main">
         {error && <p className="empty">Couldn&apos;t load the course data ({error}). Run npm run build:data, then reload.</p>}
         {!data && !error && <p className="loading">Loading courses…</p>}
-        {data && route.tab === "courses" && <CoursesView data={data} plan={plan} profile={profile} code={route.code} query={route.query ?? ""} onDetails={openDetails} />}
+        {data && route.tab === "courses" && <CoursesView data={data} plan={plan} prefs={prefs} profile={profile} code={route.code} query={route.query ?? ""} onDetails={openDetails} />}
         {data && route.tab === "prereg" && <PreregView data={data} plan={plan} profile={profile} shortlist={shortlist} query={route.query ?? ""} onDetails={openDetails} />}
         {data && route.tab === "professors" && <ProfessorsView data={data} prof={route.prof} />}
         {data && route.tab === "planner" && <PlannerView data={data} plan={plan} hash={hash} />}

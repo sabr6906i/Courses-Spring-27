@@ -30,6 +30,10 @@ export type Course = {
   equivalents?: string;
   instructorConsent?: string;
   remarks?: string;
+  description?: string;
+  references?: string;
+  ltps?: string;
+  halfSemester?: boolean;
 };
 
 export type Catalog = {

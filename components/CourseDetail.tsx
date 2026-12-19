@@ -4,6 +4,7 @@ import type { Data, PreregEntry } from "@/lib/data";
 import { profKey } from "@/lib/data";
 import { failRate, fmtMean, fmtPct, letterTotal, meanGrade, mergeCounts } from "@/lib/grades";
 import type { usePlan } from "@/lib/plan";
+import { PREF_GROUPS, type usePreferences } from "@/lib/preferences";
 import { courseVerdict, type useProfile } from "@/lib/profile";
 import { href } from "@/lib/route";
 import { sectionSessions, slotLabel } from "@/lib/slots";
@@ -13,6 +14,7 @@ import { GradeBars, GradeStrip } from "./GradeStrip";
 import { WeekGrid } from "./WeekGrid";
 
 type Plan = ReturnType<typeof usePlan>;
+type Prefs = ReturnType<typeof usePreferences>;
 type ProfileApi = ReturnType<typeof useProfile>;
 
 export function sectionName(c: Course, i: number) {
@@ -200,6 +202,7 @@ export function CourseDetail({
   course,
   data,
   plan,
+  prefs,
   profile,
   onDetails,
   link,
@@ -208,6 +211,7 @@ export function CourseDetail({
   course: Course;
   data: Data;
   plan: Plan;
+  prefs: Prefs;
   profile: ProfileApi;
   onDetails: () => void;
   link: (code: string) => string;
@@ -234,9 +238,46 @@ export function CourseDetail({
         <p className="detail__code">{course.code}</p>
         <h2 id="detail-title">{course.name}</h2>
         <p className="detail__facts">
-          {[course.dept, course.credits ? `${course.credits} credits` : null, course.type, course.category?.replace(/\.$/, "")].filter(Boolean).join(", ")}
+          {[course.dept, course.credits ? `${course.credits} credits` : null, course.type, course.category?.replace(/\.$/, ""), course.ltps ? `L-T-P-S: ${course.ltps}` : null, course.halfSemester ? "Half-semester" : null]
+            .filter(Boolean)
+            .join(", ")}
+        </p>
+        <p className="detail__links">
+          <a
+            className="link"
+            href={`https://www.google.com/search?q=${encodeURIComponent(`"IIT Bombay" "${course.code}" "${course.name}" syllabus OR "course content"`)}`}
+            target="_blank"
+            rel="noreferrer noopener"
+          >
+            Search syllabus ↗
+          </a>
+          <a
+            className="link"
+            href={`https://www.google.com/search?q=${encodeURIComponent(`site:iitb.ac.in "${course.code}" OR "${course.code.replace(/\s+/g, "")}"`)}`}
+            target="_blank"
+            rel="noreferrer noopener"
+          >
+            Search iitb.ac.in ↗
+          </a>
         </p>
       </header>
+
+      {(course.description || course.references) && (
+        <section className="detail__block">
+          <h3>Course content</h3>
+          {course.description && (
+            <p className="detail__prose">
+              <CodeText text={course.description} data={data} link={link} />
+            </p>
+          )}
+          {course.references && (
+            <>
+              <h4>Text &amp; references</h4>
+              <p className="detail__prose muted">{course.references}</p>
+            </>
+          )}
+        </section>
+      )}
 
       <section className="detail__block">
         <div className="detail__plan">
@@ -268,6 +309,22 @@ export function CourseDetail({
               Add to plan
             </button>
           )}
+        </div>
+        <div className="detail__prefs">
+          {PREF_GROUPS.map((g) => {
+            const r = prefs.rank(g.id, course.code);
+            return (
+              <button
+                key={g.id}
+                type="button"
+                className="chip"
+                aria-pressed={r > 0}
+                onClick={() => prefs.toggle(g.id, course.code)}
+              >
+                {r > 0 ? `✓ ${g.label} (#${r})` : `+ ${g.label}`}
+              </button>
+            );
+          })}
         </div>
         {sec && (
           <>
